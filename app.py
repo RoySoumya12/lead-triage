@@ -68,14 +68,17 @@ def inspect_phone(raw_phone) -> tuple[str, str]:
 
 # 2. Helper: Score lead using OpenAI API if key is provided, else simple keyword fallback
 def analyze_lead(name: str, message: str, api_key: str) -> dict:
+    clean_msg = " ".join(str(message).split())
+
     if api_key:
         try:
             from openai import OpenAI
             client = OpenAI(api_key=api_key)
             prompt = (
                 "Return ONLY valid JSON with keys: priority (Hot/Warm/Cold), "
-                "need (short 4-word summary), reply (1 polite 20-word WhatsApp message). "
-                f"Lead name: {name}. Inquiry: {message}"
+                "need (full concise summary of the lead's requirement without cutting off words), "
+                "reply (1 polite 20-word WhatsApp message). "
+                f"Lead name: {name}. Full inquiry: {clean_msg}"
             )
             res = client.chat.completions.create(
                 model="gpt-4o-mini",
@@ -83,11 +86,14 @@ def analyze_lead(name: str, message: str, api_key: str) -> dict:
                 temperature=0.2,
             )
             raw_text = res.choices[0].message.content.strip().strip("`json").strip("`")
-            return json.loads(raw_text)
+            parsed = json.loads(raw_text)
+            if not parsed.get("need"):
+                parsed["need"] = clean_msg
+            return parsed
         except Exception:
             pass  # Fall back cleanly if API fails or quota runs out
 
-    text = message.lower()
+    text = clean_msg.lower()
     if any(w in text for w in ["urgent", "today", "ready", "budget", "immediately", "asap"]):
         priority = "Hot"
     elif any(w in text for w in ["price", "quote", "details", "looking", "next month"]):
@@ -96,7 +102,7 @@ def analyze_lead(name: str, message: str, api_key: str) -> dict:
         priority = "Cold"
 
     reply = f"Hi {name}, thanks for reaching out! Sharing details for your inquiry right away—when is a good time for a quick 5-min call?"
-    return {"priority": priority, "need": message[:40] + ("..." if len(message) > 40 else ""), "reply": reply}
+    return {"priority": priority, "need": clean_msg, "reply": reply}
 
 
 # 3. Sidebar: Optional API key (uses Streamlit Secrets or user input)
